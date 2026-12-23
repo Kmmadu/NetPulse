@@ -3,6 +3,7 @@
 Device Model - Advanced with Quality Analyzer Integration
 """
 
+import os
 from datetime import datetime
 from typing import Dict, Optional, List
 from enum import Enum
@@ -29,13 +30,18 @@ class Device:
     def __init__(self, device_id: str, name: str, ip_address: str, 
                  retry_count: int = 2, timeout: int = 2,
                  max_latency_ms: float = 200.0,
-                 packet_loss_threshold: float = 10.0,
+                 packet_loss_threshold: Optional[float] = None,
                  sample_window: int = 5):
         self.device_id = device_id
         self.name = name
         self.ip_address = ip_address
         self.retry_count = max(1, retry_count)
         self.timeout = timeout
+        
+        # Loss (percent, averaged over recent checks) at which a reachable
+        # device is DEGRADED. An explicit value wins over the environment.
+        if packet_loss_threshold is None:
+            packet_loss_threshold = float(os.getenv('PACKET_LOSS_THRESHOLD') or 10.0)
         
         # Legacy thresholds (kept for backward compatibility)
         self.max_latency_ms = max_latency_ms
@@ -44,7 +50,9 @@ class Device:
         # Quality analyzer
         thresholds = QualityThresholds(
             latency_degraded=max_latency_ms,
-            packet_loss_degraded=packet_loss_threshold
+            packet_loss_degraded=packet_loss_threshold,
+            packet_loss_poor=packet_loss_threshold,
+            packet_loss_critical=min(100.0, max(10.0, 2 * packet_loss_threshold))
         )
         self.quality_analyzer = LinkQualityAnalyzer(thresholds=thresholds)
         
@@ -62,6 +70,7 @@ class Device:
         # Rolling window for quality metrics
         self._latency_samples: List[float] = []
         self._success_samples: List[bool] = []
+        self._loss_samples: List[float] = []  # measured loss % per check
         self._sample_window = sample_window
     
     @property
@@ -152,8 +161,15 @@ class Device:
             'trend': 'stable'
         }
     
-    def _add_sample(self, is_reachable: bool, latency: Optional[float]):
+    def _add_sample(self, is_reachable: bool, latency: Optional[float],
+                    loss_percent: Optional[float] = None):
         """Add a sample to rolling window"""
+        if loss_percent is None:
+            loss_percent = 0.0 if is_reachable else 100.0
+        self._loss_samples.append(loss_percent)
+        if len(self._loss_samples) > self._sample_window:
+            self._loss_samples.pop(0)
+        
         self._success_samples.append(is_reachable)
         if len(self._success_samples) > self._sample_window:
             self._success_samples.pop(0)
@@ -165,10 +181,9 @@ class Device:
     
     def _calculate_packet_loss(self) -> float:
         """Calculate packet loss percentage over sample window"""
-        if not self._success_samples:
+        if not self._loss_samples:
             return 0.0
-        failures = sum(1 for s in self._success_samples if not s)
-        return (failures / len(self._success_samples)) * 100.0
+        return sum(self._loss_samples) / len(self._loss_samples)
     
     def _calculate_avg_latency(self) -> Optional[float]:
         """Calculate average latency over sample window"""
@@ -183,7 +198,8 @@ class Device:
         return statistics.stdev(self._latency_samples)
     
     def process_check(self, is_reachable: bool, latency: Optional[float], 
-                      is_initial_check: bool = False) -> Dict:
+                      is_initial_check: bool = False,
+                      loss_percent: Optional[float] = None) -> Dict:
         """
         Process a ping result with quality analysis.
         
@@ -198,7 +214,7 @@ class Device:
         self._last_latency = latency if is_reachable else None
         
         # Add to rolling window
-        self._add_sample(is_reachable, latency)
+        self._add_sample(is_reachable, latency, loss_percent)
         
         # Calculate packet loss percentage from rolling window
         packet_loss = self._calculate_packet_loss()
@@ -239,10 +255,10 @@ class Device:
         # DOWN: Device is NOT reachable AND retry threshold met
         #   - A reachable device is NEVER marked as DOWN
         #
-        # UP: Reachable AND packet_loss < 10% AND quality_level == "Good"
+        # UP: Reachable AND packet_loss < threshold AND quality_level == "Good"
         #
         # DEGRADED: Reachable but has quality issues
-        #   - packet_loss >= 10% OR quality_level != "Good"
+        #   - packet_loss >= threshold OR quality_level != "Good"
         #
         # UNKNOWN/Previous: Not reachable but retry count not yet met
         # ============================================================
@@ -255,7 +271,7 @@ class Device:
             proposed_status = DeviceStatus.DOWN
         
         # Rule 2: UP - Reachable, good quality, low packet loss
-        elif is_reachable and packet_loss < 10.0 and quality_level == 'Good':
+        elif is_reachable and packet_loss < self.packet_loss_threshold and quality_level == 'Good':
             proposed_status = DeviceStatus.UP
         
         # Rule 3: DEGRADED - Reachable but has quality issues

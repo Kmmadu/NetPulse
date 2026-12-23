@@ -393,7 +393,7 @@ class Database:
                 cursor = conn.cursor()
 
                 # Safely extract ping result data
-                ping_result = log_data.get('ping_result', {})
+                ping_result = log_data.get('ping_details', {})
                 if not isinstance(ping_result, dict):
                     ping_result = {}
 

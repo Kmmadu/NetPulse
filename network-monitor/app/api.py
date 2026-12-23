@@ -155,7 +155,7 @@ def _device_to_response(device) -> DeviceResponse:
             group=device_group,
             status=device.status.value if device.status else "UNKNOWN",
             latency_ms=device._last_latency if hasattr(device, '_last_latency') else None,
-            packet_loss_percent=0.0,
+            packet_loss_percent=round(device._calculate_packet_loss(), 1),
             avg_latency_ms=None,
             last_check=last_check,
             downtime_seconds=downtime_seconds,
@@ -403,7 +403,7 @@ async def add_user_device(token: str, name: str, ip: str, group: str = "Default"
     
     if device_id:
         engine = get_engine_for_user(user_id)
-        new_device = Device(device_id=device_id, name=name, ip_address=ip, retry_count=2, max_latency_ms=200.0, packet_loss_threshold=10.0)
+        new_device = Device(device_id=device_id, name=name, ip_address=ip, retry_count=2, max_latency_ms=200.0)
         new_device.device_group = group
         engine.devices[device_id] = new_device
         return {"success": True, "device_id": device_id}

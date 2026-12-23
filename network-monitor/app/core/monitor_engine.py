@@ -133,7 +133,8 @@ class MonitoringEngine:
             result = device.process_check(
                 ping_result['is_reachable'],
                 ping_result['latency_ms'],
-                is_initial_check=True
+                is_initial_check=True,
+                loss_percent=ping_result['packet_loss_percent']
             )
             
             # If device is DOWN, this will trigger an alert
@@ -350,7 +351,11 @@ class MonitoringEngine:
             before_status = device.status.value if device.status else "UNKNOWN"
             
             # Normal check (not initial) - stability logic applies
-            result = device.process_check(ping_result['is_reachable'], ping_result['latency_ms'])
+            result = device.process_check(
+                ping_result['is_reachable'],
+                ping_result['latency_ms'],
+                loss_percent=ping_result['packet_loss_percent']
+            )
             
             after_status = result['current_status']
             
@@ -372,6 +377,7 @@ class MonitoringEngine:
                 )
             
             result['ping_details'] = {
+                'avg_latency_ms': ping_result['latency_ms'],
                 'min_latency_ms': ping_result['min_latency_ms'],
                 'max_latency_ms': ping_result['max_latency_ms'],
                 'packet_loss_percent': ping_result['packet_loss_percent'],

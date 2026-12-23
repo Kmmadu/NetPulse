@@ -64,6 +64,8 @@ Or launch "NetPulse" from your applications menu.
 
     bash network-monitor/desktop/install.sh --uninstall
 
+Your topologies and SMTP settings are kept. Add `--purge` to delete them too.
+
 ---
 
 ## Web dashboard

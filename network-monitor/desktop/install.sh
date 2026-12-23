@@ -4,12 +4,14 @@ set -euo pipefail
 PREFIX="${HOME}/.local"
 VENV_PATH=""
 UNINSTALL=0
+PURGE=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --prefix) PREFIX="$2"; shift 2 ;;
         --venv) VENV_PATH="$2"; shift 2 ;;
         --uninstall) UNINSTALL=1; shift ;;
+        --purge) PURGE=1; shift ;;   # with --uninstall: also delete saved data
         -h|--help) sed -n '2,20p' "$0" | sed 's/^# \?//'; exit 0 ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
     esac
@@ -38,7 +40,18 @@ ICON_PATH="${ICON_DIR}/netpulse.png"
 if [[ "$UNINSTALL" == "1" ]]; then
     echo "Uninstalling NetPulse from ${PREFIX} ..."
     rm -f "$LAUNCHER_PATH" "$DESKTOP_PATH" "$ICON_PATH"
-    rm -rf "$APP_INSTALL_DIR"
+    if [[ "$PURGE" == "1" ]]; then
+        rm -rf "$APP_INSTALL_DIR"
+    elif [[ -d "$APP_INSTALL_DIR" ]]; then
+        # Remove the program but keep topologies (data/) and SMTP settings (.env).
+        find "$APP_INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name desktop -exec rm -rf {} +
+        if [[ -d "$APP_INSTALL_DESKTOP" ]]; then
+            find "$APP_INSTALL_DESKTOP" -mindepth 1 -maxdepth 1 \
+                ! -name data ! -name .env -exec rm -rf {} +
+        fi
+        echo "Kept your topologies and settings in $APP_INSTALL_DESKTOP"
+        echo "To delete them too, add --purge."
+    fi
     echo "Done."
     if command -v update-desktop-database &>/dev/null; then
         update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true

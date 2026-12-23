@@ -27,6 +27,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from PySide6.QtCore import QTimer  # noqa: E402
+from PySide6.QtGui import QIcon  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from ui.main_window import MainWindow  # noqa: E402
@@ -36,6 +37,16 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("NetPulse")
     app.setOrganizationName("NetPulse")
+
+    # Tell the desktop which .desktop entry these windows belong to. Without
+    # this, Wayland identifies the app by the interpreter ("python3") and
+    # shows a generic icon. Must match resources/netpulse.desktop.
+    app.setDesktopFileName("netpulse")
+
+    # Window icon (used by X11). The installed copy has no resources/ folder,
+    # so prefer the icon theme and fall back to the file in a source checkout.
+    local_icon = Path(__file__).resolve().parent / "resources" / "netpulse.png"
+    app.setWindowIcon(QIcon.fromTheme("netpulse", QIcon(str(local_icon))))
 
     window = MainWindow()
     window.show()

@@ -145,7 +145,9 @@ cp "$SCRIPT_DIR/resources/netpulse.png" "$ICON_PATH"
 
 echo "Installing menu entry at $DESKTOP_PATH ..."
 mkdir -p "$DESKTOP_DIR"
-cp "$SCRIPT_DIR/resources/netpulse.desktop" "$DESKTOP_PATH"
+# Use the launcher's full path: the menu may not have ~/.local/bin on PATH.
+sed "s|^Exec=.*|Exec=\"$LAUNCHER_PATH\"|" \
+    "$SCRIPT_DIR/resources/netpulse.desktop" > "$DESKTOP_PATH"
 
 if command -v update-desktop-database &>/dev/null; then
     update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true

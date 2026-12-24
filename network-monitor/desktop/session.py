@@ -22,12 +22,15 @@ break alerting, and vice versa.
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
 
 # desktop/session.py -> desktop/data/session.json
-_DATA_DIR = Path(__file__).resolve().parent / "data"
+# A system-wide install is read-only, so its launcher sets NETPULSE_HOME to a
+# folder owned by the user.
+_DATA_DIR = Path(os.environ.get("NETPULSE_HOME") or Path(__file__).resolve().parent) / "data"
 SESSION_FILE = _DATA_DIR / "session.json"
 
 # The default topology file. When no session exists (first run) or the

@@ -21,6 +21,7 @@ Public API:
 from __future__ import annotations
 
 import io
+import os
 import sys
 from contextlib import redirect_stdout, redirect_stderr
 from pathlib import Path
@@ -29,7 +30,8 @@ from typing import Dict
 
 # Absolute path to the desktop app's .env file. desktop/ui/config_manager.py
 # -> desktop/.env
-ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+# NETPULSE_HOME is set by the launcher of a system-wide install.
+ENV_PATH = Path(os.environ.get("NETPULSE_HOME") or Path(__file__).resolve().parent.parent) / ".env"
 
 # The keys the config dialog edits. Read order in the dialog is this order.
 SMTP_KEYS = (

@@ -45,7 +45,7 @@ monitoring core.
 - Zoom, pan, find-by-name, fit-to-window
 - Email alerts via the shared `AlertServiceV2`
 
-**Install (Linux, no sudo)**
+**Install (Linux, for your user only)**
 
     git clone https://github.com/Kmmadu/NetPulse.git
     cd NetPulse
@@ -53,6 +53,14 @@ monitoring core.
 
 This installs under `~/.local/`, adds a NetPulse entry to your
 applications menu, and provides a `netpulse` command.
+
+**Install for every user on the machine**
+
+    sudo bash network-monitor/desktop/install.sh
+
+This installs under `/usr/local`. Each user still has their own
+topologies and SMTP settings. Uninstall with `sudo` as well. If you
+installed for your user before, uninstall that copy first.
 
 **Run**
 

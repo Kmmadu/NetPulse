@@ -20,7 +20,7 @@ You get three ways to use it:
   onto a canvas, connect them, and watch live status update in place.
   Per-topology save/open. This is the newest front end and the one
   most worth a look.
-- **Web dashboard** — a FastAPI + Jinja view of the same data, intended
+- **Web dashboard** — a FastAPI + HTML/JavaScript view of the same data, intended
   for multi-user access.
 - **CLI** — monitor a fleet from the terminal.
 
@@ -70,12 +70,8 @@ Your topologies and SMTP settings are kept. Add `--purge` to delete them too.
 
 ## Web dashboard
 
-A FastAPI backend and a small Jinja-rendered frontend for viewing
+A FastAPI backend and a small HTML/JavaScript frontend for viewing
 device status in a browser. Intended for shared use.
-
-<!-- SCREENSHOT: web dashboard. If you want to keep the existing
-     dashboard.png, save it to network-monitor/web/docs/screenshot.png
-     and reference it here. Otherwise remove this block. -->
 
 ---
 
@@ -149,25 +145,15 @@ ALERT_ERRATIC_COOLDOWN=30
 
 ---
 
-## Demo Video 
-
-
-
----
-
 ### Tests
 
 ```
 cd network-monitor/desktop
 python3 test_drop0a.py
+cd ..
+python3 -m unittest discover tests
 
 ```
-
----
-
-### Use cases
-
-
 
 ---
 

@@ -26,12 +26,13 @@ from app.services.alert_v2 import AlertServiceV2
 class MonitoringEngine:
     """Simple monitoring engine with parallel execution"""
     
-    def __init__(self, db_path: str = "data/monitor.db", user_id: int = None, max_workers: int = 10):
+    def __init__(self, db_path: str = "data/monitor.db", user_id: int = None, max_workers: int = None):
         self.db = Database(db_path)
         self.db_path = db_path
         self.devices: Dict[str, Device] = {}
         self.user_id = user_id
-        self.max_workers = max_workers
+        # How many devices are checked at once
+        self.max_workers = max_workers or int(os.getenv('MONITOR_MAX_WORKERS') or 50)
         self._check_lock = threading.Lock()
         self.load_devices_from_db()
         
@@ -107,6 +108,7 @@ class MonitoringEngine:
         print("🔍 INITIAL STATE CHECK - Evaluating device status")
         print("="*60)
         
+        pending = []
         for device_id, device in self.devices.items():
             # Skip if initial alert already sent (from previous run)
             if self._initial_alert_sent.get(device_id, False):
@@ -124,10 +126,17 @@ class MonitoringEngine:
             except Exception as e:
                 print(f"⚠️ Failed to check initial_alert_sent for {device_id}: {e}")
             
-            print(f"\n📡 Checking device: {device.name} ({device.ip_address})")
-            
-            # Perform ping check
-            ping_result = self.ping(device.ip_address, device.timeout, count=3)
+            pending.append((device_id, device))
+        
+        # Ping in parallel; process the results one at a time below
+        with ThreadPoolExecutor(max_workers=self.max_workers) as executor:
+            ping_results = list(executor.map(
+                lambda item: self.ping(item[1].ip_address, item[1].timeout, count=3),
+                pending
+            ))
+        
+        for (device_id, device), ping_result in zip(pending, ping_results):
+            print(f"\n📡 Checked device: {device.name} ({device.ip_address})")
             
             # Process with initial check flag = True (bypasses stability)
             result = device.process_check(
@@ -163,10 +172,7 @@ class MonitoringEngine:
             
             # Mark as processed
             self._initial_alert_sent[device_id] = True
-            
-            # Small delay between initial checks to avoid overwhelming
-            time.sleep(0.5)
-        
+                    
         # Save state after processing
         self._save_alert_state()
         print("\n" + "="*60)
@@ -266,7 +272,8 @@ class MonitoringEngine:
             except Exception as e:
                 print(f"⚠️  Error loading user devices: {e}")
         
-        if not devices_loaded:
+        # A signed-in user only ever gets their own devices
+        if not self.user_id:
             devices_data = self.db.get_all_devices()
             for device_data in devices_data:
                 device = Device(
@@ -283,7 +290,8 @@ class MonitoringEngine:
             else:
                 print(f"⚠️  No devices found.")
     
-    def ping(self, ip: str, timeout: int = 2, count: int = 3) -> Dict:
+    @staticmethod
+    def ping(ip: str, timeout: int = 2, count: int = 3) -> Dict:
         """
         Advanced ping with multiple packets for accuracy.
         Returns: {

@@ -157,7 +157,9 @@
 </div>
 
 <script>
-    const API_URL = 'http://localhost:8000/api';
+    const API_URL = window.location.port === '8080'
+        ? `${window.location.protocol}//${window.location.hostname}:8000/api`
+        : '/api';
     let token = null;
     let user = null;
     let editingDeviceId = null;
@@ -165,10 +167,15 @@
     let currentStatusFilter = 'all';
     let allDevices = [];
 
+    // Safe inside a quoted JavaScript string within an HTML attribute
+    function jsArg(str) {
+        return escapeHtml(String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+    }
+
     function escapeHtml(str) { 
         if (!str) return '';
-        return str.replace(/[&<>]/g, function(m) { 
-            const escapes = {'&':'&amp;','<':'&lt;','>':'&gt;'};
+        return str.replace(/[&<>"']/g, function(m) { 
+            const escapes = {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
             return escapes[m];
         }); 
     }
@@ -431,7 +438,7 @@
             filtered = filtered.filter(d => {
                 const name = (d.name || '').toLowerCase();
                 const ip = (d.ip_address || d.ip || '').toLowerCase();
-                const group = (d.device_group || 'Default').toLowerCase();
+                const group = (d.group || d.device_group || 'Default').toLowerCase();
                 return name.includes(query) || ip.includes(query) || group.includes(query);
             });
         }
@@ -459,7 +466,7 @@
             <tbody>`;
         
         for (const d of devices) {
-            const group = d.device_group || 'Default';
+            const group = d.group || d.device_group || 'Default';
             const ip = d.ip_address || d.ip || 'N/A';
             const statusText = d.status || 'UNKNOWN';
             const deviceId = getDeviceId(d);
@@ -490,7 +497,7 @@
                 <td data-label="Latency" class="latency-value">${latency}</td>
                 <td data-label="Down Time" class="down-time">${downTimeDisplay}</td>
                 <td data-label="Actions">
-                    <button class="action-btn edit" onclick="openEditModal('${deviceId}', '${escapeHtml(d.name)}', '${escapeHtml(ip)}', '${escapeHtml(group)}')">Edit</button>
+                    <button class="action-btn edit" onclick="openEditModal('${deviceId}', '${jsArg(d.name)}', '${jsArg(ip)}', '${jsArg(group)}')">Edit</button>
                     <button class="action-btn delete" onclick="deleteDevice('${deviceId}')">Delete</button>
                 </td>
             </tr>`;

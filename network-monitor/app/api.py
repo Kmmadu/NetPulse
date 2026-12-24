@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 # Load environment variables
 load_dotenv()
 import secrets
+import re
 import sqlite3
 from datetime import datetime
 from typing import List, Optional
@@ -113,8 +114,14 @@ class LoginRequest(BaseModel):
 def get_engine_for_user(user_id: int):
     global _monitoring_engines
     if user_id not in _monitoring_engines:
-        _monitoring_engines[user_id] = MonitoringEngine(user_id=user_id, max_workers=10)
+        _monitoring_engines[user_id] = MonitoringEngine(user_id=user_id)
     return _monitoring_engines[user_id]
+
+
+def _validate_address(value: str):
+    """Allow IP addresses and hostnames; never something ping reads as an option."""
+    if not re.fullmatch(r'[A-Za-z0-9:][A-Za-z0-9.:\-%]*', value or ''):
+        raise HTTPException(status_code=400, detail="Invalid IP address or hostname")
 
 
 def format_downtime(seconds: Optional[float]) -> Optional[str]:
@@ -155,7 +162,7 @@ def _device_to_response(device) -> DeviceResponse:
             group=device_group,
             status=device.status.value if device.status else "UNKNOWN",
             latency_ms=device._last_latency if hasattr(device, '_last_latency') else None,
-            packet_loss_percent=0.0,
+            packet_loss_percent=round(device._calculate_packet_loss(), 1),
             avg_latency_ms=None,
             last_check=last_check,
             downtime_seconds=downtime_seconds,
@@ -198,20 +205,15 @@ def run_monitoring_loop(user_id: int, interval: int):
     print(f"[Monitor] Monitoring started for user {user_id}")
     print(f"[Monitor] Alert emails: {alert_emails}")
     
-    # Create alert service once (V2 reads config from .env)
-    alert_service = AlertService()
-    
     while _monitoring_active.get(user_id, False):
         cycle_start = time.time()
         try:
             results = engine.check_all_devices()
+            # The engine already sends alerts for each status change
             for result in results:
                 if result.get('status_changed'):
-                    old_status = result.get('previous_status', 'UNKNOWN')
-                    new_status = result.get('current_status', 'UNKNOWN')
-                    device_id = result.get('device_id')
-                    print(f"[Monitor] Status changed for {result.get('name')}: {old_status} → {new_status}")
-                    alert_service.process_status_change(device_id, old_status, new_status)
+                    print(f"[Monitor] Status changed for {result.get('name')}: "
+                          f"{result.get('previous_status')} → {result.get('current_status')}")
         except Exception as e:
             print(f"Monitor error: {e}")
         
@@ -397,13 +399,14 @@ async def add_user_device(token: str, name: str, ip: str, group: str = "Default"
     if token not in _sessions:
         raise HTTPException(status_code=401, detail="Not authenticated")
     
+    _validate_address(ip)
     user_id = _sessions[token]
     auth = UserAuth()
     device_id = auth.add_user_device(user_id, name, ip, group)
     
     if device_id:
         engine = get_engine_for_user(user_id)
-        new_device = Device(device_id=device_id, name=name, ip_address=ip, retry_count=2, max_latency_ms=200.0, packet_loss_threshold=10.0)
+        new_device = Device(device_id=device_id, name=name, ip_address=ip, retry_count=2, max_latency_ms=200.0)
         new_device.device_group = group
         engine.devices[device_id] = new_device
         return {"success": True, "device_id": device_id}
@@ -417,6 +420,9 @@ async def update_user_device(token: str, device_id: str, name: str = None, ip: s
     
     user_id = _sessions[token]
     auth = UserAuth()
+    
+    if ip:
+        _validate_address(ip)
     
     # Get old device info before update
     engine = get_engine_for_user(user_id)
@@ -549,12 +555,3 @@ async def get_monitoring_status(token: str):
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)
-@app.get("/api/debug/users", tags=["Debug"])
-async def debug_users():
-    import sqlite3
-    conn = sqlite3.connect("data/monitor.db")
-    cursor = conn.cursor()
-    cursor.execute("SELECT id, username, email FROM users")
-    users = cursor.fetchall()
-    conn.close()
-    return {"users": [{"id": u[0], "username": u[1], "email": u[2]} for u in users]}

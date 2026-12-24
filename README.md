@@ -20,7 +20,7 @@ You get three ways to use it:
   onto a canvas, connect them, and watch live status update in place.
   Per-topology save/open. This is the newest front end and the one
   most worth a look.
-- **Web dashboard** — a FastAPI + Jinja view of the same data, intended
+- **Web dashboard** — a FastAPI + HTML/JavaScript view of the same data, intended
   for multi-user access.
 - **CLI** — monitor a fleet from the terminal.
 
@@ -45,7 +45,7 @@ monitoring core.
 - Zoom, pan, find-by-name, fit-to-window
 - Email alerts via the shared `AlertServiceV2`
 
-**Install (Linux, no sudo)**
+**Install (Linux, for your user only)**
 
     git clone https://github.com/Kmmadu/NetPulse.git
     cd NetPulse
@@ -53,6 +53,14 @@ monitoring core.
 
 This installs under `~/.local/`, adds a NetPulse entry to your
 applications menu, and provides a `netpulse` command.
+
+**Install for every user on the machine**
+
+    sudo bash network-monitor/desktop/install.sh
+
+This installs under `/usr/local`. Each user still has their own
+topologies and SMTP settings. Uninstall with `sudo` as well. If you
+installed for your user before, uninstall that copy first.
 
 **Run**
 
@@ -64,16 +72,14 @@ Or launch "NetPulse" from your applications menu.
 
     bash network-monitor/desktop/install.sh --uninstall
 
+Your topologies and SMTP settings are kept. Add `--purge` to delete them too.
+
 ---
 
 ## Web dashboard
 
-A FastAPI backend and a small Jinja-rendered frontend for viewing
+A FastAPI backend and a small HTML/JavaScript frontend for viewing
 device status in a browser. Intended for shared use.
-
-<!-- SCREENSHOT: web dashboard. If you want to keep the existing
-     dashboard.png, save it to network-monitor/web/docs/screenshot.png
-     and reference it here. Otherwise remove this block. -->
 
 ---
 
@@ -147,25 +153,15 @@ ALERT_ERRATIC_COOLDOWN=30
 
 ---
 
-## Demo Video 
-
-
-
----
-
 ### Tests
 
 ```
 cd network-monitor/desktop
 python3 test_drop0a.py
+cd ..
+python3 -m unittest discover tests
 
 ```
-
----
-
-### Use cases
-
-
 
 ---
 

@@ -1562,6 +1562,7 @@ class TopologyCanvas(QGraphicsView):
             data = chosen.data()
             if isinstance(data, DeviceType):
                 item.set_device_type(data)
+                self._save_node_metadata(item)
             return
 
         add_menu = menu.addMenu("Add device node")

@@ -6,12 +6,14 @@ NetPulse CLI - Command Line Interface for Network Monitoring
 import sys
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import List, Optional
 
 # Add parent directory to path for imports - dynamic path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+from app.core.monitor_engine import MonitoringEngine
 from app.models.device import Device, DeviceStatus
 
 
@@ -49,23 +51,11 @@ class DeviceCLI:
         retry = input("Retry count (default 2, min 1): ").strip()
         retry = int(retry) if retry else 2
         
-        # Optional quality thresholds
-        use_quality = input("Enable quality monitoring? (y/n, default y): ").strip().lower()
-        if use_quality != 'n':
-            max_latency = input("Max latency before degraded (ms, default 100): ").strip()
-            max_latency = float(max_latency) if max_latency else 100.0
-            critical_latency = input("Critical latency threshold (ms, default 500): ").strip()
-            critical_latency = float(critical_latency) if critical_latency else 500.0
-            
-            from app.models.device import QualityThresholds
-            thresholds = QualityThresholds(
-                max_latency_ms=max_latency,
-                critical_latency_ms=critical_latency
-            )
-            device = Device(device_id, name, ip, retry_count=retry, 
-                          quality_thresholds=thresholds)
-        else:
-            device = Device(device_id, name, ip, retry_count=retry)
+        max_latency = input("Max latency before degraded (ms, default 200): ").strip()
+        max_latency = float(max_latency) if max_latency else 200.0
+        
+        device = Device(device_id, name, ip, retry_count=retry,
+                        max_latency_ms=max_latency)
         
         self.devices[device_id] = device
         print(f"✅ Added device: {name} ({ip})")
@@ -139,24 +129,6 @@ class DeviceCLI:
         else:
             print(f"❌ Device ID '{device_id}' not found")
     
-    def simulate_ping(self, ip: str) -> tuple:
-        """Simulate ping for testing (will be replaced with real ping)"""
-        import random
-        
-        # Simulate realistic network conditions
-        # 85% success rate, with occasional high latency
-        rand = random.random()
-        
-        if rand < 0.85:  # 85% success
-            # Latency varies: 5-150ms normally, sometimes high
-            if rand < 0.05:  # 5% chance of high latency
-                latency = random.uniform(150, 500)
-            else:
-                latency = random.uniform(5, 100)
-            return True, latency
-        else:
-            return False, None
-    
     def monitor_continuous(self, interval: int = 5):
         """Continuous monitoring loop with quality metrics"""
         if not self.devices:
@@ -179,15 +151,19 @@ class DeviceCLI:
                 print(f"\n📡 Cycle #{cycle} @ {datetime.now().strftime('%H:%M:%S')}")
                 print("-" * 50)
                 
-                # Check each device
-                for device in self.devices.values():
-                    # Simulate ping (will be replaced with real ping service)
-                    is_up, latency = self.simulate_ping(device.ip_address)
-                    
-                    # Process result
-                    result = device.process_check_result(is_up, latency)
-                    
-                    # Display result
+                # Ping all devices at once, then report in order
+                devices = list(self.devices.values())
+                with ThreadPoolExecutor(max_workers=50) as executor:
+                    pings = list(executor.map(
+                        lambda d: MonitoringEngine.ping(d.ip_address, d.timeout),
+                        devices
+                    ))
+                
+                for device, ping in zip(devices, pings):
+                    result = device.process_check(
+                        ping['is_reachable'], ping['latency_ms'],
+                        loss_percent=ping['packet_loss_percent']
+                    )
                     self._display_check_result(result)
                 
                 time.sleep(interval)
@@ -311,23 +287,8 @@ def main():
     # Add some test devices for demonstration
     if not cli.devices:
         print("\n📝 Adding example devices...")
-        from app.models.device import QualityThresholds
-        
-        # Gateway with good thresholds
-        cli.devices['gw1'] = Device('gw1', 'Gateway', '10.3.104.2', retry_count=2)
-        
-        # Google DNS with lower thresholds (more sensitive)
-        cli.devices['dns1'] = Device('dns1', 'Google DNS', '8.8.8.8', retry_count=1)
-        
-        # Airtel with custom thresholds for degraded detection
-        thresholds = QualityThresholds(
-            max_latency_ms=50.0,
-            critical_latency_ms=200.0,
-            max_jitter_ms=20.0,
-            packet_loss_threshold=5.0
-        )
-        cli.devices['airtel1'] = Device('airtel1', 'Airtel Ikeja', '10.2.104.6', 
-                                        retry_count=1, quality_thresholds=thresholds)
+        cli.devices['cf'] = Device('cf', 'Cloudflare DNS', '1.1.1.1')
+        cli.devices['google'] = Device('google', 'Google DNS', '8.8.8.8')
     
     cli.run()
 

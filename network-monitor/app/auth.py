@@ -5,6 +5,7 @@ NetPulse Network Monitoring System
 """
 
 import hashlib
+import re
 import secrets
 import sqlite3
 from typing import Optional, Dict
@@ -69,8 +70,12 @@ class UserAuth:
                 
                 # Insert or update device
                 cursor.execute("""
-                    INSERT OR REPLACE INTO devices (device_id, name, ip_address, status, updated_at)
+                    INSERT INTO devices (device_id, name, ip_address, status, updated_at)
                     VALUES (?, ?, ?, 'UNKNOWN', CURRENT_TIMESTAMP)
+                    ON CONFLICT(device_id) DO UPDATE SET
+                        name = excluded.name,
+                        ip_address = excluded.ip_address,
+                        updated_at = excluded.updated_at
                 """, (device_id, name, ip_address))
         except Exception as e:
             print(f"⚠️ Failed to sync device to devices table: {e}")
@@ -164,7 +169,16 @@ class UserAuth:
     
     def add_user_device(self, user_id: int, name: str, ip: str, group: str = "Default") -> Optional[str]:
         """Add device for user"""
-        device_id = name.lower().replace(' ', '_')
+        # Unique across all users; the readable part is only for logs
+        slug = re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_') or 'device'
+        device_id = f"{slug}_{secrets.token_hex(4)}"
+        
+        with sqlite3.connect(self.db_path) as conn:
+            if conn.execute(
+                "SELECT 1 FROM user_devices WHERE user_id = ? AND lower(name) = lower(?)",
+                (user_id, name)
+            ).fetchone():
+                return None
         
         # Check if group exists, create if not
         groups = self.get_user_groups(user_id)

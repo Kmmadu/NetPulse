@@ -51,6 +51,9 @@ class AlertServiceV2:
         self.recovery_cooldown_minutes = int(os.getenv('ALERT_RECOVERY_COOLDOWN', '5'))
         self.erratic_cooldown_minutes = int(os.getenv('ALERT_ERRATIC_COOLDOWN', '30'))
         
+        # Only status changes this recent count towards flapping
+        self.erratic_window_minutes = int(os.getenv('ALERT_ERRATIC_WINDOW', '30'))
+        
         # Flapping suppression settings
         self.flapping_suppression_minutes = int(os.getenv('ALERT_FLAPPING_SUPPRESSION', '60'))
         self._flapping_suppressed_until: Dict[str, datetime] = {}
@@ -349,38 +352,31 @@ class AlertServiceV2:
             # Keep only last 20 records per device
             cursor.execute("""
                 DELETE FROM device_status_history 
-                WHERE id NOT IN (
+                WHERE device_id = ? AND id NOT IN (
                     SELECT id FROM device_status_history 
                     WHERE device_id = ? 
                     ORDER BY recorded_at DESC 
                     LIMIT 20
                 )
-            """, (device_id,))
+            """, (device_id, device_id))
     
-    def _is_erratic(self, device_id: str, checks_back: int = 10) -> bool:
-        """Check if device has been flapping (frequent status changes)"""
+    def _is_erratic(self, device_id: str) -> bool:
+        """
+        Flapping: the device crossed between DOWN and not-DOWN 3 or more
+        times within the last ALERT_ERRATIC_WINDOW minutes.
+        """
+        cutoff = datetime.now() - timedelta(minutes=self.erratic_window_minutes)
         with self._get_connection() as conn:
             cursor = conn.cursor()
             cursor.execute("""
-                SELECT status FROM device_status_history 
-                WHERE device_id = ? 
-                ORDER BY recorded_at DESC 
-                LIMIT ?
-            """, (device_id, checks_back))
-            
-            history = [row['status'] for row in cursor.fetchall()]
-            
-            if len(history) < checks_back:
-                return False
-            
-            # Count status changes
-            changes = 0
-            for i in range(1, len(history)):
-                if history[i] != history[i-1]:
-                    changes += 1
-            
-            # Erratic if status changed 3 or more times in last 10 checks
-            return changes >= 3
+                SELECT status FROM device_status_history
+                WHERE device_id = ? AND recorded_at >= ?
+                ORDER BY recorded_at, id
+            """, (device_id, cutoff.isoformat()))
+            is_down = [row['status'] == 'DOWN' for row in cursor.fetchall()]
+
+        changes = sum(1 for a, b in zip(is_down, is_down[1:]) if a != b)
+        return changes >= 3
     
     def _should_send_alert(self, device_id: str, alert_type: str, cooldown_minutes: int) -> bool:
         """Check cooldown for alert type"""

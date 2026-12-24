@@ -1,15 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# With sudo, install for every user; otherwise only for the current one.
+SYSTEM=0
 PREFIX="${HOME}/.local"
+if [[ "$(id -u)" == "0" ]]; then
+    SYSTEM=1
+    PREFIX="/usr/local"
+    umask 022   # other users must be able to read what we install
+fi
 VENV_PATH=""
 UNINSTALL=0
+PURGE=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --prefix) PREFIX="$2"; shift 2 ;;
         --venv) VENV_PATH="$2"; shift 2 ;;
         --uninstall) UNINSTALL=1; shift ;;
+        --purge) PURGE=1; shift ;;   # with --uninstall: also delete saved data
         -h|--help) sed -n '2,20p' "$0" | sed 's/^# \?//'; exit 0 ;;
         *) echo "Unknown argument: $1" >&2; exit 2 ;;
     esac
@@ -38,7 +47,21 @@ ICON_PATH="${ICON_DIR}/netpulse.png"
 if [[ "$UNINSTALL" == "1" ]]; then
     echo "Uninstalling NetPulse from ${PREFIX} ..."
     rm -f "$LAUNCHER_PATH" "$DESKTOP_PATH" "$ICON_PATH"
-    rm -rf "$APP_INSTALL_DIR"
+    if [[ "$SYSTEM" == "1" ]]; then
+        rm -rf "$APP_INSTALL_DIR"
+        echo "Each user's topologies and settings are kept in ~/.local/share/netpulse"
+    elif [[ "$PURGE" == "1" ]]; then
+        rm -rf "$APP_INSTALL_DIR"
+    elif [[ -d "$APP_INSTALL_DIR" ]]; then
+        # Remove the program but keep topologies (data/) and SMTP settings (.env).
+        find "$APP_INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name desktop -exec rm -rf {} +
+        if [[ -d "$APP_INSTALL_DESKTOP" ]]; then
+            find "$APP_INSTALL_DESKTOP" -mindepth 1 -maxdepth 1 \
+                ! -name data ! -name .env -exec rm -rf {} +
+        fi
+        echo "Kept your topologies and settings in $APP_INSTALL_DESKTOP"
+        echo "To delete them too, add --purge."
+    fi
     echo "Done."
     if command -v update-desktop-database &>/dev/null; then
         update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
@@ -106,13 +129,15 @@ if [[ -f "$SCRIPT_DIR/.env.example" ]]; then
     cp "$SCRIPT_DIR/.env.example" "$APP_INSTALL_DESKTOP/.env.example"
 fi
 
-if [[ -d "$SCRIPT_DIR/data" ]]; then
+if [[ "$SYSTEM" == "0" && -d "$SCRIPT_DIR/data" ]]; then
     if [[ ! -d "$APP_INSTALL_DESKTOP/data" ]]; then
         echo "Copying initial data/ ..."
         rsync -a "$SCRIPT_DIR/data/" "$APP_INSTALL_DESKTOP/data/"
     fi
 fi
-mkdir -p "$APP_INSTALL_DESKTOP/data"
+if [[ "$SYSTEM" == "0" ]]; then
+    mkdir -p "$APP_INSTALL_DESKTOP/data"
+fi
 
 if [[ ! -x "$VENV_PATH/bin/python3" ]]; then
     echo "Creating virtual environment at $VENV_PATH ..."
@@ -134,10 +159,21 @@ fi
 
 echo "Installing launcher at $LAUNCHER_PATH ..."
 mkdir -p "$BIN_DIR"
-sed -e "s|__INSTALL_DIR__|$APP_INSTALL_DESKTOP|g" \
-    -e "s|__VENV_DIR__|$VENV_PATH|g" \
-    "$SCRIPT_DIR/resources/netpulse" > "$LAUNCHER_PATH"
-chmod +x "$LAUNCHER_PATH"
+if [[ "$SYSTEM" == "1" ]]; then
+    # Same per-user location as a non-sudo install, so existing data is found.
+    cat > "$LAUNCHER_PATH" <<LAUNCHER
+#!/usr/bin/env bash
+export NETPULSE_HOME="\${XDG_DATA_HOME:-\$HOME/.local/share}/netpulse/desktop"
+mkdir -p "\$NETPULSE_HOME/data"
+cd "\$NETPULSE_HOME" || exit 1
+exec "$VENV_PATH/bin/python3" "$APP_INSTALL_DESKTOP/main.py" "\$@"
+LAUNCHER
+else
+    sed -e "s|__INSTALL_DIR__|$APP_INSTALL_DESKTOP|g" \
+        -e "s|__VENV_DIR__|$VENV_PATH|g" \
+        "$SCRIPT_DIR/resources/netpulse" > "$LAUNCHER_PATH"
+fi
+chmod 755 "$LAUNCHER_PATH"
 
 echo "Installing icon at $ICON_PATH ..."
 mkdir -p "$ICON_DIR"
@@ -145,7 +181,9 @@ cp "$SCRIPT_DIR/resources/netpulse.png" "$ICON_PATH"
 
 echo "Installing menu entry at $DESKTOP_PATH ..."
 mkdir -p "$DESKTOP_DIR"
-cp "$SCRIPT_DIR/resources/netpulse.desktop" "$DESKTOP_PATH"
+# Use the launcher's full path: the menu may not have ~/.local/bin on PATH.
+sed "s|^Exec=.*|Exec=\"$LAUNCHER_PATH\"|" \
+    "$SCRIPT_DIR/resources/netpulse.desktop" > "$DESKTOP_PATH"
 
 if command -v update-desktop-database &>/dev/null; then
     update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
